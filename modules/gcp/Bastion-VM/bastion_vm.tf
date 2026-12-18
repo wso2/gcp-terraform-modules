@@ -19,12 +19,12 @@
 # trivy:ignore:AVD-GCP-0033
 # trivy:ignore:AVD-GCP-0067
 resource "google_compute_instance" "bastion_vm" {
-  name         = join("-", ["vmbastion", var.location, var.environment])
-  project      = var.project_name
-  description  = join(" ", ["Bastion VM for", var.environment])
-  machine_type = var.bastion_vm_machine_type
-  zone         = var.zone
-
+  name           = join("-", ["vmbastion", var.location, var.environment])
+  project        = var.project_name
+  description    = join(" ", ["Bastion VM for", var.environment])
+  machine_type   = var.bastion_vm_machine_type
+  zone           = var.zone
+  enable_display = var.enable_display
   boot_disk {
     initialize_params {
       image = var.boot_disk_image
@@ -54,4 +54,31 @@ resource "google_compute_instance" "bastion_vm" {
     google_service_account.bastion_service_account,
     google_compute_subnetwork.bastion_subnetwork
   ]
+
+  # `metadata` is ignored because callers manage SSH keys on the instance out of band.
+  #
+  # Every argument inside boot_disk.initialize_params is create-time-only: the Compute API
+  # accepts them when the instance is created and does not expose them afterwards.
+  # Terraform therefore treats any difference as "forces replacement", and google provider
+  # 6.x reads less of the block back from the API than 5.x did, so instances created under
+  # an older provider plan as
+  #
+  #   + image  = "ubuntu-os-cloud/ubuntu-2204-lts" # forces replacement
+  #   + labels = { boot_disk = "ubuntu-2204-lts" } # forces replacement
+  #
+  # against unchanged configuration. Both are additions -- state holds neither -- and
+  # `labels` is hardcoded above, so no caller can set anything to make the diff go away.
+  # The plan destroys and recreates the bastion, which on dataplanes where operators run
+  # Terraform from the bastion is the host running the apply.
+  #
+  # boot_disk_image still applies in full when an instance is created. Changing it for an
+  # instance that already exists was never an in-place update, and now has to be asked for
+  # explicitly with
+  # `terraform apply -replace=module.<name>.google_compute_instance.bastion_vm`.
+  lifecycle {
+    ignore_changes = [
+      metadata,
+      boot_disk[0].initialize_params,
+    ]
+  }
 }
