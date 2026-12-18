@@ -72,4 +72,26 @@ resource "google_compute_instance" "bastion_vm" {
     device_name = google_compute_disk.bastion_vm_data_disk.name
     mode        = "READ_WRITE"
   }
+
+  # Every argument inside initialize_params is create-time-only: the Compute API accepts
+  # them when the instance is created and does not expose them afterwards. Terraform
+  # therefore treats any difference as "forces replacement", and google provider 6.x reads
+  # less of the block back from the API than 5.x did, so instances created under an older
+  # provider now plan as
+  #
+  #   + image  = "..."  # forces replacement
+  #   + labels = { ... } # forces replacement
+  #
+  # against unchanged configuration. That silently destroys a bastion -- including, for
+  # anyone running Terraform from it, the host running the apply.
+  #
+  # Ignoring the block makes the module stable for instances that already exist. The
+  # boot_disk_* variables still apply in full when an instance is created; changing them
+  # for an existing one is a rebuild and now has to be asked for explicitly, with
+  # `terraform apply -replace=...`, rather than arriving unannounced in an unrelated plan.
+  lifecycle {
+    ignore_changes = [
+      boot_disk[0].initialize_params,
+    ]
+  }
 }
